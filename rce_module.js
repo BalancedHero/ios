@@ -547,6 +547,21 @@ rce_offsets = {
       rxMtlBuffer_off: 0x70n,
       vertexAttribVector_off: 0x2548n
    },
+    "iPhone13,1_22C152": {
+      jsc_base: 0x1997b4000n,
+      JavaScriptCore__globalFuncParseFloat: 0x1997db62cn,
+      pthread_create_jsc: 0x1997e7fd4n,
+      WebCore__DedicatedWorkerGlobalScope_vtable: 0x1ee9467d0n,
+      WebCore__ZZN7WebCoreL29allScriptExecutionContextsMapEvE8contexts: 0x1e93830d8n,
+   },
+   "iPhone14,2_22C152": {
+      jsc_base: 0x1997c8000n,
+      JavaScriptCore__globalFuncParseFloat: 0x1997ef62cn,
+      pthread_create_jsc: 0x199b00fd4n,
+      WebCore__DedicatedWorkerGlobalScope_vtable: 0x1ee98a7d0n,
+      WebCore__ZZN7WebCoreL29allScriptExecutionContextsMapEvE8contexts: 0x1e93c70d8n,
+   },
+
    "iPhone13,1_22F76": {
       AVFAudio__AVLoadSpeechSynthesisImplementation_onceToken: 0x1edadf0d8n,
       AVFAudio__OBJC_CLASS__AVSpeechSynthesisMarker: 0x1edadebc0n,
