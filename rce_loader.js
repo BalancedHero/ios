@@ -39,6 +39,12 @@ function print(x, reportError = false, dumphex = false) {
     let out = ('[' + (new Date().getTime() - logStart) + 'ms] ').padEnd(10) + x;
     console.log(out);
     reportStage('log', 'info', String(x));
+    // Paper trail: the original chain never posts messages to the page, so
+    // mirror every log line into window.__dsLog for the UI evidence panel.
+    try {
+        (window.__dsLog = window.__dsLog || []).push(String(x));
+        if (window.__dsLog.length > 2000) window.__dsLog.shift();
+    } catch (e) {}
 }
 
 function redirect() {
@@ -126,10 +132,14 @@ if (!workerCode) {
     // Runtime patch (file on disk stays original): the worker builds URLs as
     // host + "/" + fname, and it calls getJS('/sbx0_main_18.4.js') with a leading
     // slash -> double slash. Normalize so any static host works.
-    workerCode = workerCode.replace(
-        'url = host + "/" + fname;',
+    // The replace target is whitespace-insensitive (indentation may differ).
+    var patched = workerCode.replace(
+        /url\s*=\s*host\s*\+\s*"\s*\/\s*"\s*\+\s*fname\s*;/,
         'url = host + "/" + String(fname).replace(/^\\/+/, "");'
     );
+    if (patched === workerCode)
+        print('WARN: worker URL patch target not found — sbx0 load may 404', true);
+    workerCode = patched;
 }
 
 let workerBlob = new Blob([workerCode], { type: 'text/javascript' });
