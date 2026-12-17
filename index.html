@@ -90,15 +90,50 @@
     updateVerdict();
   };
 
-  // Stage 3/4 progress comes from the worker chain via console; also hook
-  // sbx0/sbx1/pe markers if they ever postMessage.
-  window.addEventListener('message', function (e) {
-    var d = e.data;
-    if (d && d.type) {
-      if (d.type === 'sbx_complete') setStage('st-stage3', 'ok', d.detail || 'sandbox escaped');
-      if (d.type === 'pe_complete') setStage('st-stage4', 'ok', d.detail || 'kernel pwned');
-    }
-  });
+    // Stage 3/4 progress: the original chain (sbx0/sbx1/pe) never posts messages
+    // to the page, so we derive evidence from its console markers.
+    var STAGE3_MARKERS = [
+        ['WebContent fcall thread has been spawned', 'fcall thread spawned'],
+        ['SBX1 complete', 'sbx1 (ROP) complete'],
+        ['TextToSpeech', 'dlopen TextToSpeech ok']
+    ];
+    var STAGE4_MARKERS = [
+        ['pe spawned', 'pe (post-exploitation) spawned'],
+        ['MPD', 'MPD marker'],
+        ['keychain', 'keychain touched'],
+        ['configd', 'configd injected'],
+        ['wifid', 'wifid injected']
+    ];
+    var seen3 = {}, seen4 = {};
+    var _origLog = logLine;
+    logLine = function (text, cls) {
+        _origLog(text, cls);
+        for (var i = 0; i < STAGE3_MARKERS.length; i++) {
+            if (!seen3[i] && String(text).indexOf(STAGE3_MARKERS[i][0]) !== -1) {
+                seen3[i] = true;
+                if (Object.keys(seen3).length === STAGE3_MARKERS.length)
+                    setStage('st-stage3', 'ok', 'sandbox escaped (all markers)');
+                else setStage('st-stage3', 'info', STAGE3_MARKERS[i][1]);
+            }
+        }
+        for (var j = 0; j < STAGE4_MARKERS.length; j++) {
+            if (!seen4[j] && String(text).indexOf(STAGE4_MARKERS[j][0]) !== -1) {
+                seen4[j] = true;
+                setStage('st-stage4', 'info', STAGE4_MARKERS[j][1] + ' (' +
+                         Object.keys(seen4).length + '/' + STAGE4_MARKERS.length + ')');
+                if (Object.keys(seen4).length === STAGE4_MARKERS.length)
+                    setStage('st-stage4', 'ok', 'kernel pwned, exfil done');
+            }
+        }
+    };
+    // Also honour explicit postMessages if any stage ever sends them.
+    window.addEventListener('message', function (e) {
+        var d = e.data;
+        if (d && d.type) {
+            if (d.type === 'sbx_complete') setStage('st-stage3', 'ok', d.detail || 'sandbox escaped');
+            if (d.type === 'pe_complete') setStage('st-stage4', 'ok', d.detail || 'kernel pwned');
+        }
+    });
   function setStage(id, status, detail) {
     var el = document.getElementById(id);
     if (!el) return;
@@ -122,6 +157,30 @@
     v.innerHTML = html;
     v.className = 'verdict show';
   }
+
+  // --- watchdog: if the loader never reported anything, show why ---
+  var bootReported = false;
+  var _origStage = window.onDarkSwordStage;
+  window.onDarkSwordStage = function (stage, status, detail) {
+    bootReported = true;
+    return _origStage(stage, status, detail);
+  };
+  window.addEventListener('error', function (e) {
+    if (!bootReported) {
+      logLine('BOOT ERROR: ' + (e.message || e.error) + ' @ ' +
+              (e.filename || '?').split('/').pop() + ':' + (e.lineno || '?'), 'err');
+    }
+  }, true);
+  setTimeout(function () {
+    if (!bootReported) {
+      logLine('Ничего не произошло: rce_loader.js не выполнился. ' +
+              'Проверь, что rce_loader.js и все .js-файлы лежат в той же папке, ' +
+              'что и index.html, и страница открыта по https (не file://).', 'err');
+      var el = document.getElementById('st-detect');
+      el.className = 'stage fail';
+      el.querySelector('.detail').textContent = 'loader не загрузился';
+    }
+  }, 3000);
 
   document.getElementById('toggle').onclick = function () {
     var c = document.getElementById('console');
