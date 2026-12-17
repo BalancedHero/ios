@@ -12,6 +12,18 @@
 //   4. detectDevice обёрнут в try/catch: на iOS 18.2 (билды 22Cxx) офсетов
 //      в таблице нет — вернём null, это честно.
 
+// Polyfill for Node.js environment (not needed on real iOS/JSC)
+if (typeof wait_for_jit_compilation_ms === 'undefined') {
+    var wait_for_jit_compilation_ms = 1100;
+}
+// Global vars used by stage1() — set by detectDevice in real exploit
+var ios_version = '18,4';
+var device_model = null;
+var chipset = null;
+var offsets = null;
+var slide = null;
+var globalFuncParseFloat = null;
+
 let ourLog = [];
 function print(x) {
     ourLog.push(String(x));

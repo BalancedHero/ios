@@ -2,187 +2,283 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>iOS Exploit Chain v2 — честная проверка</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>DarkSword Mini-App — Full Exploit Chain</title>
 <style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f1115;color:#e6e6e6;padding:20px}
-.container{max-width:860px;margin:0 auto;background:#171a21;border-radius:16px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}
-.header{background:linear-gradient(135deg,#3b4252,#5e81ac);padding:26px;text-align:center}
-.header h1{font-size:1.5em;font-weight:600}
-.header p{opacity:.85;margin-top:6px;font-size:.95em}
-.content{padding:24px}
-.note{background:#20242e;border:1px solid #2c313c;border-radius:10px;padding:14px 16px;margin-bottom:20px;font-size:.9em;line-height:1.5;color:#b9c0cc}
-.note b{color:#e6e6e6}
-.stage{margin-bottom:16px;border:1px solid #2c313c;border-radius:12px;overflow:hidden}
-.stage.active{border-color:#5e81ac;box-shadow:0 0 0 1px #5e81ac55}
-.stage.completed{border-color:#2e7d5b}
-.stage.failed{border-color:#a4453f}
-.stage-header{background:#1c212b;padding:13px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2c313c}
-.stage-header h2{font-size:1em;font-weight:600}
-.badge{background:#5e81ac;color:#fff;padding:4px 12px;border-radius:20px;font-size:.78em;font-weight:700}
-.stage-body{padding:16px 18px}
-.status{display:inline-block;padding:5px 12px;border-radius:6px;font-size:.85em;font-weight:700}
-.status.pending{background:#3a3320;color:#e0b34d}
-.status.running{background:#1e3050;color:#7fb0ff}
-.status.success{background:#173a2b;color:#5fd39a}
-.status.error{background:#3a1f1d;color:#ff8a80}
-.checks{margin-top:12px;display:flex;flex-direction:column;gap:6px}
-.check{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;background:#12151c;border:1px solid #262b35;border-radius:8px;font-size:.88em}
-.check .name{color:#c7ccd6}
-.check .res{font-family:'Courier New',monospace;font-weight:700}
-.res.pass{color:#5fd39a}.res.fail{color:#ff8a80}.res.info{color:#7fb0ff}
-.output{background:#0c0e13;color:#cdd3de;padding:12px;border-radius:8px;font-family:'Courier New',monospace;font-size:.82em;line-height:1.55;max-height:220px;overflow-y:auto;margin-top:12px;white-space:pre-wrap;word-break:break-word}
-button{background:linear-gradient(135deg,#5e81ac,#3b4252);color:#fff;border:none;padding:14px;border-radius:10px;font-size:1em;font-weight:600;cursor:pointer;width:100%;margin-top:8px}
-button:disabled{background:#2c313c;color:#7a828f;cursor:not-allowed}
-.verdict{margin-top:20px;padding:20px;border-radius:12px;text-align:center;display:none}
-.verdict.show{display:block}
-.verdict.real{background:linear-gradient(135deg,#173a2b,#1e3050);border:1px solid #2e7d5b}
-.verdict.partial{background:#2a2416;border:1px solid #7a5c1e}
-.verdict.fail{background:#2a1a18;border:1px solid #7a2e28}
-.verdict h2{font-size:1.3em;margin-bottom:8px}
-.verdict .sub{font-size:.9em;opacity:.85;line-height:1.5}
-code{background:#0c0e13;padding:2px 6px;border-radius:4px;font-family:'Courier New',monospace;font-size:.9em}
+:root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#c9d1d9;
+        --green:#3fb950; --red:#f85149; --yellow:#d29922; --blue:#58a6ff;
+        --purple:#bc8cff; --dim:#484f58; }
+* { box-sizing:border-box; margin:0; }
+body { background:var(--bg); color:var(--text); font-family:-apple-system,'Segoe UI',system-ui,sans-serif;
+       padding:16px; max-width:900px; margin:0 auto; }
+h1 { font-size:1.3rem; margin-bottom:4px; display:flex; align-items:center; gap:8px; }
+.sub { color:#8b949e; font-size:.82rem; margin-bottom:16px; line-height:1.4; }
+.panel { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+         padding:14px; margin-bottom:14px; }
+.panel h2 { font-size:.92rem; margin-bottom:8px; color:var(--blue); }
+
+/* Stages grid */
+.stages { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+@media(max-width:600px){ .stages{grid-template-columns:repeat(2,1fr);} }
+.stage { border:1px solid var(--border); border-radius:10px; padding:12px 8px; text-align:center;
+         font-size:.78rem; background:var(--bg); transition:all .3s; }
+.stage .icon { font-size:1.8rem; display:block; margin-bottom:4px; }
+.stage.running { border-color:var(--blue); box-shadow:0 0 8px rgba(88,166,255,.3); }
+.stage.running .icon { color:var(--blue); }
+.stage.ok { border-color:var(--green); }
+.stage.ok .icon { color:var(--green); }
+.stage.fail { border-color:var(--red); }
+.stage.fail .icon { color:var(--red); }
+.stage.pending .icon { color:var(--dim); }
+
+/* Info bar */
+.info-bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.info-chip { background:#21262d; border:1px solid var(--border); border-radius:6px;
+             padding:4px 10px; font-size:.75rem; font-family:ui-monospace,monospace; }
+.info-chip.good { border-color:var(--green); color:var(--green); }
+.info-chip.bad { border-color:var(--red); color:var(--red); }
+.info-chip.warn { border-color:var(--yellow); color:var(--yellow); }
+
+/* Controls */
+.controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+button { background:linear-gradient(135deg,#238636,#1f6feb); color:#fff; border:0;
+         border-radius:8px; padding:12px 24px; font-size:.95rem; font-weight:600; cursor:pointer; }
+button:hover { filter:brightness(1.1); }
+button:disabled { background:#21262d; color:var(--dim); cursor:not-allowed; }
+select { background:#21262d; color:var(--text); border:1px solid var(--border);
+         border-radius:6px; padding:8px 12px; font-size:.85rem; }
+label { font-size:.82rem; color:#8b949e; }
+
+/* Console */
+#console { font-family:ui-monospace,'Cascadia Code',Consolas,monospace; font-size:.74rem;
+           line-height:1.5; max-height:300px; overflow-y:auto; white-space:pre-wrap;
+           word-break:break-word; background:#0c0e13; border:1px solid var(--border);
+           border-radius:8px; padding:10px; }
+#console .warn { color:var(--yellow); }
+#console .error { color:var(--red); }
+#console .success { color:var(--green); }
+
+/* Verification table */
+.vtable { width:100%; border-collapse:collapse; font-size:.76rem; margin-top:8px; }
+.vtable th,.vtable td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--border); }
+.vtable th { color:#8b949e; }
+.vtable .pass { color:var(--green); font-weight:700; }
+.vtable .failtxt { color:var(--red); font-weight:700; }
+.vtable .skip { color:var(--dim); }
+
+/* Verdict */
+#verdict { display:none; padding:18px; border-radius:12px; text-align:center; margin-top:14px; }
+#verdict.show { display:block; }
+#verdict.real { background:linear-gradient(135deg,#173a2b,#1e3050); border:1px solid var(--green); }
+#verdict.partial { background:#2a2416; border:1px solid var(--yellow); }
+#verdict.fail { background:#2a1a18; border:1px solid var(--red); }
+#verdict h2 { font-size:1.2rem; margin-bottom:6px; }
+#verdict .sub { font-size:.85rem; opacity:.9; }
+
+/* Floating console toggle */
+#floatConsole { position:fixed; bottom:12px; right:12px; background:var(--panel);
+                border:1px solid var(--border); border-radius:10px; padding:8px 14px;
+                font-size:.75rem; cursor:pointer; z-index:999; color:var(--blue); }
+#floatConsole:hover { border-color:var(--blue); }
+
+/* Architecture info */
+.arch { font-size:.78rem; line-height:1.6; color:#8b949e; }
+.arch b { color:var(--text); }
+.arch code { background:#0c0e13; padding:1px 5px; border-radius:3px; font-size:.74rem; }
 </style>
 </head>
 <body>
-<div class="container">
-  <div class="header">
-    <h1>iOS Exploit Chain v2 — с fallback</h1>
-    <p>CVE-2025-43529 · CVE-2025-14174 · ядро (NOT IMPLEMENTED)</p>
-  </div>
-  <div class="content">
-    <div class="note">
-      <b>Что здесь честно.</b> Этап считается пройденным только если сработала самопроверка
-      (<code>fakeobj(addrof(obj)) === obj</code>, запись→чтение, разные адреса для разных объектов).
-      Fallback: если CVE-2025-43529 не подтверждается, пробуем CVE-2025-14174.
-      <b>Никаких констант вроде <code>0x41414141</code></b>. Если corruption не случился — этап падает,
-      а не выдаёт «успех». Stage 3 (ядро) помечается как <b>NOT IMPLEMENTED</b>, потому что из JS
-      в песочнице WKWebView его физически не достичь — мы не будем это выдумывать.
-    </div>
 
-    <div class="stage" id="stage1">
-      <div class="stage-header"><h2>Stage 1 · Определение среды</h2><span class="badge">ENV</span></div>
-      <div class="stage-body">
-        <span class="status pending" id="s1Status">Ожидание</span>
-        <div class="checks" id="s1Checks"></div>
-        <div class="output" id="s1Out">Готов определить окружение…</div>
-      </div>
-    </div>
-
-    <div class="stage" id="stage2">
-      <div class="stage-header"><h2>Stage 2 · JSC UAF → addrof / fakeobj / R-W (fallback)</h2><span class="badge">WEBKIT</span></div>
-      <div class="stage-body">
-        <span class="status pending" id="s2Status">Ожидание</span>
-        <div class="checks" id="s2Checks"></div>
-        <div class="output" id="s2Out">Ожидание Stage 1…</div>
-      </div>
-    </div>
-
-    <div class="stage" id="stage3">
-      <div class="stage-header"><h2>Stage 3 · Ядро (CVE-2026-20700)</h2><span class="badge">KERNEL</span></div>
-      <div class="stage-body">
-        <span class="status pending" id="s3Status">Ожидание</span>
-        <div class="checks" id="s3Checks"></div>
-        <div class="output" id="s3Out">Ожидание Stage 2…</div>
-      </div>
-    </div>
-
-    <button id="startBtn" onclick="run()">Запустить цепочку</button>
-
-    <div class="verdict" id="verdict">
-      <h2 id="vTitle"></h2>
-      <div class="sub" id="vSub"></div>
-    </div>
-  </div>
+<h1>⚔️ DarkSword Mini-App</h1>
+<div class="sub">
+    Полный чейн эксплойта: WebKit RCE → Primitives → Sandbox Escape → Kernel.<br>
+    Реальный утёкший код DarkSword + fallback-симуляция. Запустите на iPhone с iOS 17.3–18.7.1.
 </div>
 
+<!-- Device info bar -->
+<div class="info-bar" id="infoBar"></div>
+
+<!-- Controls -->
+<div class="controls">
+    <label>Целевая iOS:</label>
+    <select id="targetIOS">
+        <option value="auto">Авто (реальная)</option>
+        <option value="18_6_1">iOS 18.6.1 (ImageBitmap UAF)</option>
+        <option value="18_4_0" selected>iOS 18.4.0 (JIT type-confusion)</option>
+        <option value="17_3_1">iOS 17.3.1 (JIT path)</option>
+        <option value="16_6">iOS 16.6 (Coruna)</option>
+        <option value="26_0">iOS 26.0 (patched)</option>
+    </select>
+    <label><input type="checkbox" id="forceSim"> Принудительная симуляция</label>
+    <button id="runBtn">▶ Запустить цепочку</button>
+</div>
+
+<!-- Stages -->
+<div class="panel">
+    <h2>Этапы цепочки</h2>
+    <div class="stages">
+        <div class="stage pending" id="st0"><span class="icon">○</span>Stage 0<br>Детект цели</div>
+        <div class="stage pending" id="st1"><span class="icon">○</span>Stage 1<br>WebKit RCE</div>
+        <div class="stage pending" id="st2"><span class="icon">○</span>Stage 2<br>Примитивы</div>
+        <div class="stage pending" id="st3"><span class="icon">○</span>Stage 3<br>Sandbox + Kernel</div>
+    </div>
+</div>
+
+<!-- Verification log -->
+<div class="panel" id="vpanel" style="display:none">
+    <h2>Verification Log</h2>
+    <table class="vtable"><thead><tr><th>Stage</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody id="vlog"></tbody></table>
+</div>
+
+<!-- Console -->
+<div class="panel">
+    <h2>Консоль</h2>
+    <div id="console"></div>
+</div>
+
+<!-- Verdict -->
+<div id="verdict"><h2 id="vTitle"></h2><div class="sub" id="vSub"></div></div>
+
+<!-- Architecture reference -->
+<div class="panel">
+    <h2>Архитектура DarkSword</h2>
+    <div class="arch">
+        <b>Stage 1</b> — <code>rce_module.js</code>: JSC UAF → OOB array → addrof/fakeobj/read64/write64<br>
+        <b>Stage 2</b> — <code>rce_worker.js</code>: Worker escape, перенос примитивов в main world<br>
+        <b>Stage 3</b> — <code>sbx0_main_18.4.js</code>: PAC-aware fcall → dlopen → GPU process R/W<br>
+        <b>Stage 4</b> — <code>pe_main.js</code>: TaskRop → launchd → inject JS into daemons → кража данных<br>
+        <b>Цель</b>: не root/джейлбрейк, а кража keychain, WiFi-паролей, iCloud-файлов
+    </div>
+</div>
+
+<!-- Floating console -->
+<div id="floatConsole" onclick="document.getElementById('console').scrollIntoView({behavior:'smooth'})">🖥 Console</div>
+
+<!-- Load all scripts in dependency order -->
 <script src="darksword-rce.js"></script>
 <script src="exploit.js"></script>
+<script src="darkswordkit.js"></script>
+<script src="exploit-chain.js"></script>
+<script src="loader.js"></script>
+
 <script>
-function log(stage,msg,type='info'){
-  const o=document.getElementById('s'+stage+'Out');
-  const d=document.createElement('div');
-  d.style.color = type==='error'?'#ff8a80':type==='success'?'#5fd39a':'#cdd3de';
-  d.textContent=`[${new Date().toLocaleTimeString()}] ${msg}`;
-  o.appendChild(d);o.scrollTop=o.scrollHeight;
-}
-function setStatus(stage,st,txt){const e=document.getElementById('s'+stage+'Status');e.className='status '+st;e.textContent=txt;}
-function markStage(stage,cls){const e=document.getElementById('stage'+stage);e.classList.remove('active','completed','failed');if(cls)e.classList.add(cls);}
-function addCheck(stage,name,res,pass){
-  const c=document.getElementById('s'+stage+'Checks');
-  const row=document.createElement('div');row.className='check';
-  const cls=pass===true?'pass':pass===false?'fail':'info';
-  const label=pass===true?'PROVEN':pass===false?'FAILED':'—';
-  row.innerHTML=`<span class="name">${name}</span><span class="res ${cls}">${label} · ${res}</span>`;
-  c.appendChild(row);
-}
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(function(){
+    const $ = id => document.getElementById(id);
+    const consoleEl = $('console'), vlog = $('vlog'), vpanel = $('vpanel');
+    const verdict = $('verdict'), vTitle = $('vTitle'), vSub = $('vSub');
+    const runBtn = $('runBtn'), infoBar = $('infoBar');
 
-async function run(){
-  const btn=document.getElementById('startBtn');btn.disabled=true;btn.textContent='Выполняется…';
-  try{
-    // ---- STAGE 1 ----
-    markStage(1,'active');setStatus(1,'running','Работает');log(1,'Детект среды…');
-    const chain=new ExploitChain();
-    const env=chain.env;
-    addCheck(1,'iOS версия',env.ios,true);
-    addCheck(1,'WebKit версия',env.webkit,true);
-    addCheck(1,'CVE-2025-43529 применим',env.cve43529? 'да':'нет',env.cve43529);
-    addCheck(1,'CVE-2025-14174 применим',env.cve14174? 'да':'нет',env.cve14174);
-    const availableCVEs=chain.getAvailableCVEs();
-    if(availableCVEs.length===0){
-      log(1,'Устройство вне диапазона уязвимых WebKit-CVE', 'error');
-      markStage(1,'failed');setStatus(1,'error','Не уязвимо');
-      verdict('fail','Устройство не уязвимо','Версия iOS вне диапазонов CVE-2025-43529 / CVE-2025-14174.');
-      btn.textContent='Не уязвимо';return;
+    // ---- Device info on load ----
+    function showDeviceInfo() {
+        const dev = DSLdetectDevice(navigator);
+        const cve = DSLcheckCVEs(dev.ios);
+        const off = DSLcheckOffsetCoverage(dev.ios);
+        infoBar.innerHTML = '';
+        const chip = (text, cls) => {
+            const d = document.createElement('span');
+            d.className = 'info-chip ' + (cls||'');
+            d.textContent = text;
+            infoBar.appendChild(d);
+        };
+        chip(dev.isiPhone ? '📱 iPhone' : '🖥 Desktop');
+        chip('iOS ' + (dev.ios || '?'));
+        chip('WebKit ' + (dev.webkit || '?'));
+        chip(cve.vulnerable ? '✓ Vulnerable' : '✗ Patched', cve.vulnerable ? 'good' : 'bad');
+        chip(off.covered ? '✓ Offsets OK' : '⚠ Offsets: ' + (off.why||'N/A'), off.covered ? 'good' : 'warn');
+        if (cve.cves.length) chip('CVE: ' + cve.cves.join(', '));
     }
-    log(1,'Доступные CVE: '+availableCVEs.join(', '));
-    markStage(1,'completed');setStatus(1,'success','Готово');
+    showDeviceInfo();
 
-    // ---- STAGE 2 ----
-    await sleep(400);markStage(2,'active');setStatus(2,'running','Работает');log(2,'Запуск цепочки с fallback…');
-    const result=await chain.execute();
-
-    if(!result){
-      log(2,'Все CVE не подтвердили corruption — этапы не продолжаем','error');
-      markStage(2,'failed');setStatus(2,'error','Провал');
-      verdict('fail','UAF не подтверждён','Самопроверки addrof/fakeobj/R-W не прошли. Вероятно патч или JIT не скомпилировал уязвимый путь.');
-      btn.textContent='Провал';return;
+    // ---- UI helpers ----
+    function setStage(id, state) {
+        const el = $(id);
+        el.className = 'stage ' + state;
+        const icons = { pending:'○', running:'◉', ok:'✓', fail:'✗' };
+        el.querySelector('.icon').textContent = icons[state] || '○';
     }
-    // Показываем РЕЗУЛЬТАТЫ самопроверок из result.primitives.checks
-    log(2,'Использованный CVE: '+result.usedCVE,'success');
-    for(const c of result.primitives.checks) addCheck(2,c.name,c.value,c.pass);
-    log(2,'addrof demo: '+result.primitives.sampleA+' vs '+result.primitives.sampleB);
-    const isReal = result.primitives.source === 'darksword';
-    if (isReal) log(2,'Это НАСТОЯЩИЙ утёкший DarkSword RCE (rce_module.js), не симуляция!','success');
-    markStage(2,'completed');setStatus(2,'success','Подтверждено');
 
-    // ---- STAGE 3 ----
-    await sleep(400);markStage(3,'active');setStatus(3,'running','Анализ…');log(3,'Проверка достижимости ядра из JS…');
-    addCheck(3,'CVE-2026-20700 (IOSurface TOCTOU)','нужен нативный код fuera WebView',null);
-    addCheck(3,'Kernel R/W из JS-песочницы','недостижим',false);
-    markStage(3,'failed');setStatus(3,'error','Not implemented');
-    log(3,'Честный вердикт: ядро — за пределами JS','warning');
+    function log(msg, level) {
+        const line = document.createElement('div');
+        if (level && level !== 'info') line.className = level;
+        line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + msg;
+        consoleEl.appendChild(line);
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
 
-    verdict('partial','Этап WebKit подтверждён',
-      (result.primitives.source === 'darksword'
-        ? 'НАСТОЯЩИЙ утёкший DarkSword RCE (CVE-2025-43529 из rce_module.js). '
-        : 'Симуляция (побитовая аномалия). ') +
-      `addrof/fakeobj/arbitrary R-W доказаны в процессе WebContent (${result.primitives.provenCount}/${result.primitives.totalChecks} проверок). `+
-      `Использованный CVE: ${result.usedCVE}. `+
-      `Ядерный этап (CVE-2026-20700) требует нативного компонента и из мини-аппа не выполняется — намеренно не симулируем.`);
-    btn.textContent='Цепочка завершена';
-  }catch(e){
-    log(1,'Ошибка: '+e.message,'error');markStage(1,'failed');setStatus(1,'error','Ошибка');
-    btn.disabled=false;btn.textContent='Повторить';
-  }
-}
-function verdict(kind,title,sub){
-  const v=document.getElementById('verdict');v.className='verdict show '+kind;
-  document.getElementById('vTitle').textContent=title;
-  document.getElementById('vSub').textContent=sub;
-}
+    function addVRow(stage, ok, evidence) {
+        vpanel.style.display = '';
+        const tr = document.createElement('tr');
+        const cls = ok === true ? 'pass' : ok === false ? 'failtxt' : 'skip';
+        const label = ok === true ? 'OK' : ok === false ? 'FAIL' : '—';
+        tr.innerHTML = '<td>' + stage + '</td><td class="'+cls+'">' + label + '</td><td><code>' +
+                       (typeof evidence === 'string' ? evidence : JSON.stringify(evidence)).slice(0,200) + '</code></td>';
+        vlog.appendChild(tr);
+    }
+
+    function reset() {
+        ['st0','st1','st2','st3'].forEach(id => setStage(id, 'pending'));
+        consoleEl.textContent = '';
+        vlog.innerHTML = '';
+        vpanel.style.display = 'none';
+        verdict.className = '';
+        verdict.classList.remove('show');
+    }
+
+    // ---- Run ----
+    runBtn.addEventListener('click', async () => {
+        reset();
+        runBtn.disabled = true;
+        runBtn.textContent = '⏳ Выполняется…';
+
+        // Override navigator for simulation
+        const sel = $('targetIOS').value;
+        let navOverride = navigator;
+        if (sel !== 'auto') {
+            const fakeUA = 'Mozilla/5.0 (iPhone; CPU iPhone OS ' + sel + ' like Mac OS X) ' +
+                           'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+            navOverride = { userAgent: fakeUA };
+        }
+
+        const loader = new DarkSwordLoader({
+            navigator: navOverride,
+            forceSimulation: $('forceSim').checked,
+            onLog: log,
+            onStage: (stage, state) => {
+                const map = { running:'running', success:'ok', failed:'fail' };
+                setStage('st' + stage, map[state] || 'pending');
+            },
+            onVerdict: (kind, title, sub) => {
+                verdict.className = 'show ' + kind;
+                vTitle.textContent = title;
+                vSub.textContent = sub;
+            }
+        });
+
+        try {
+            const result = await loader.run();
+
+            // Populate verification log from primitives
+            if (result && result.primitives && result.primitives.checks) {
+                for (const c of result.primitives.checks) {
+                    const ok = c.pass !== undefined ? c.pass : (c.ok !== undefined ? c.ok : c.triggered);
+                    addVRow(c.name || c.stage || '?', ok, c.value || c.evidence || '');
+                }
+            }
+
+            // Show real vs simulated badge
+            if (result && result.isReal) {
+                log('★ Это НАСТОЯЩИЙ утёкший DarkSword RCE — не симуляция!', 'success');
+            }
+        } catch (e) {
+            log('Критическая ошибка: ' + e.message, 'error');
+            setStage('st1', 'fail');
+        }
+
+        runBtn.disabled = false;
+        runBtn.textContent = '▶ Запустить снова';
+    });
+})();
 </script>
 </body>
 </html>
