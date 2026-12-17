@@ -2881,6 +2881,7 @@ class check_attempt {
         }
         const versions = ['b8', '731', 'b9'];
 const pthread_create_auth_stubs_offset = {
+'18,2': 0x16dd4dc,
 '18,4': 0x177d640n,
 '18,4,1': 0x177d640n,
 '18,5': 0x18ccf30n,
@@ -2889,6 +2890,7 @@ const pthread_create_auth_stubs_offset = {
 '18,6,2': 0x17a4830n
 };
 const pthread_create_offset = {
+'18,2': 0x602c,
 '18,4': 0x5864n,
 '18,4,1': 0x5864n,
 '18,5': 0x6988n,
@@ -2897,6 +2899,9 @@ const pthread_create_offset = {
 '18,6,2': 0x6988n
 };
 const linkedit_to_device = {
+'18,2': {
+    [0x272f6c000n]: "iPhone14,2_22C152"
+},
 '18,4': {
     [0x27075c000n]: "iPhone11,2_4_6_22E240",
     [0x27074c000n]: "iPhone11,8_22E240",
