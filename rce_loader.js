@@ -259,6 +259,8 @@ function buildFallbackWorkerSource(rceModuleSrc) {
     );
 
     // 5. Patch the stage1_rce handler to add .catch() and forward logs to main thread
+    //    Use a more robust regex that handles the actual formatting in the file
+    var patched = false;
     workerSrc = workerSrc.replace(
         /main\(\)\.then\(\(p_temp\)\s*=>\s*\{[\s\S]*?\}\);/,
         `main().then((p_temp) => {
@@ -271,14 +273,44 @@ function buildFallbackWorkerSource(rceModuleSrc) {
               }
             }).catch(err => {
               self.postMessage({type: 'worker_error', message: 'main() threw: ' + err, stack: err && err.stack});
-            });`
+            });`,
+        function() { patched = true; return arguments[0]; }
     );
+    if (!patched) {
+        // Fallback: append a global unhandled rejection handler at the end
+        workerSrc += `
+self.addEventListener('unhandledrejection', function(e) {
+    self.postMessage({type: 'worker_error', message: 'unhandled rejection: ' + (e.reason && e.reason.message || e.reason), stack: e.reason && e.reason.stack});
+});
+`;
+    }
 
     // 6. Patch print() to also postMessage to main thread for debugging
     workerSrc = workerSrc.replace(
         /function print\(x,\s*reportError\s*=\s*false,\s*dumphex\s*=\s*false\)\s*\{/,
         `function print(x, reportError = false, dumphex = false) {
     try { self.postMessage({type: 'worker_log', message: String(x).substring(0, 200)}); } catch(e) {}`
+    );
+
+    // 7. Add diagnostic logging around setup_stage2_prim to catch the crash point
+    workerSrc = workerSrc.replace(
+        /function setup_stage2_prim\(\)\s*\{/,
+        `function setup_stage2_prim() {
+          try { self.postMessage({type: 'worker_log', message: '[diag] setup_stage2_prim: ENTER'}); } catch(e) {}`
+    );
+
+    // 8. Wrap the scribble_element loop with diagnostic output
+    workerSrc = workerSrc.replace(
+        /for \(let i = 0; i < 500; \+\+i\) \{\s*\n\s*let o = \{\s*\n\s*p1: 1\.1,\s*\n\s*p2: 2\.2\s*\n\s*\};\s*\n\s*if \(p\.addrof\(o\) - prev_addr === 0x20n\) \{\s*\n\s*scribble_element = o;\s*\n\s*break;\s*\n\s*\}/,
+        `for (let i = 0; i < 500; ++i) {
+            let o = { p1: 1.1, p2: 2.2 };
+            let diff = p.addrof(o) - prev_addr;
+            if (i < 3) try { self.postMessage({type: 'worker_log', message: '[diag] addrof loop i=' + i + ' diff=0x' + diff.toString(16)}); } catch(e) {}
+            if (diff === 0x20n) {
+              scribble_element = o;
+              try { self.postMessage({type: 'worker_log', message: '[diag] scribble_element found at i=' + i}); } catch(e) {}
+              break;
+            }`
     );
 
     return workerSrc;
