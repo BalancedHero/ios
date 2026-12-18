@@ -166,10 +166,17 @@
     return _origStage(stage, status, detail);
   };
   window.addEventListener('error', function (e) {
-    if (!bootReported) {
-      logLine('BOOT ERROR: ' + (e.message || e.error) + ' @ ' +
-              (e.filename || '?').split('/').pop() + ':' + (e.lineno || '?'), 'err');
+    if (bootReported) return;
+    // Resource load failure (404 / wrong MIME): the event target is the <script> tag,
+    // and e.message is undefined — exactly the "BOOT ERROR: undefined @ ?:?" case.
+    if (e.target && e.target.tagName === 'SCRIPT') {
+      logLine('BOOT ERROR: не удалось загрузить файл: ' +
+              (e.target.src || '(inline)').split('/').pop() +
+              ' — проверь, что файл лежит рядом с index.html и сервер отдаёт его (404?).', 'err');
+      return;
     }
+    logLine('BOOT ERROR: ' + (e.message || e.error) + ' @ ' +
+            (e.filename || '?').split('/').pop() + ':' + (e.lineno || '?'), 'err');
   }, true);
   setTimeout(function () {
     if (!bootReported) {
@@ -191,6 +198,6 @@
     document.body.style.paddingBottom = hidden ? '340px' : '40px';
   };
 </script>
-<script src="agent-output/rce_loader.js"></script>
+<script src="rce_loader.js"></script>
 </body>
 </html>
