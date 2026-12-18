@@ -106,7 +106,9 @@ const ios_version = (function () {
 })();
 
 // --- version gate: which builds does rce_module.js actually support? ---
-const SUPPORTED = ['18,4', '18,4,1', '18,5', '18,6', '18,6,1', '18,6,2'];
+// '18,2' (22C152) is now natively supported: real offsets for iPhone13,1 and
+// iPhone14,2 live in rce_module.js (rce_offsets / linkedit_to_device / device_chipset).
+const SUPPORTED = ['18,2', '18,4', '18,4,1', '18,5', '18,6', '18,6,1', '18,6,2'];
 const versionKey = ios_version ? ios_version.join(',') : null;
 const is186 = (versionKey === '18,6' || versionKey === '18,6,1' || versionKey === '18,6,2');
 
