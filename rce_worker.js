@@ -375,8 +375,11 @@ self[1] = boxed_arr;
           p.offsets = offsets;
           print(`slide: ${slide.hex()}`);
           p.slide = slide;
-          p.write64(offsets.JavaScriptCore__jitAllowList_once, 0xffffffffffffffffn);
-          p.write64(offsets.JavaScriptCore__jitAllowList + 8n, 1n);
+          // jitAllowList symbols do not exist in 22C152 — optional writes.
+          if (offsets.JavaScriptCore__jitAllowList_once !== undefined)
+              p.write64(offsets.JavaScriptCore__jitAllowList_once, 0xffffffffffffffffn);
+          if (offsets.JavaScriptCore__jitAllowList !== undefined)
+              p.write64(offsets.JavaScriptCore__jitAllowList + 8n, 1n);
           print("after write");
           self.postMessage({
             type: 'prepare_dlopen_workers'
