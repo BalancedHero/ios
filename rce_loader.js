@@ -16,12 +16,14 @@ var slide;
 var chipset;
 var device_model;
 
-// --- dynamic host: directory of this script ---
+// --- dynamic host: root project dir (one level up from agent-output/) ---
 var localHost = (function () {
     try {
-        // when loaded via <script src>, document.currentScript works
         if (document.currentScript && document.currentScript.src) {
-            return new URL('.', document.currentScript.src).href.replace(/\/$/, '');
+            // rce_loader.js lives in agent-output/, but all other .js files
+            // (rce_worker.js, sbx0_main_18.4.js, etc.) are in the parent dir
+            var scriptDir = new URL('.', document.currentScript.src).href.replace(/\/$/, '');
+            return scriptDir.replace(/\/agent-output$/, '');
         }
     } catch (e) {}
     // fallback: directory of the top page
@@ -303,7 +305,7 @@ let workerBlobUrl = URL.createObjectURL(workerBlob);
             if (is186)
                 rceCode = getJS('rce_module_18.6.js');
             else
-                rceCode = getJS('rce_module.js');
+                rceCode = getJS('agent-output/rce_module.js');
 
             if (!rceCode) {
                 reportStage('load', 'fail', 'Could not load rce_module.js');
